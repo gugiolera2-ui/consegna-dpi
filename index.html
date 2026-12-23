@@ -192,7 +192,8 @@ grande.onpointerup = grande.onpointercancel = () => { giu = false; };
 addEventListener('resize', () => { if (aperta) disponi(); });
 /* nel riquadro piccolo (e quindi nel PDF) va solo la parte scritta, ingrandita senza deformarla */
 function conferma() {
-  if (tratti > 5) {
+  const quale = aperta, scritto = tratti > 5;
+  if (scritto) {
     const c = $('#' + aperta), x = c.getContext('2d'), M = 10;
     const sx = Math.max(0, area[0] - M), sy = Math.max(0, area[1] - M);
     const w = Math.min(grande.width, area[2] + M) - sx, h = Math.min(grande.height, area[3] + M) - sy;
@@ -203,6 +204,8 @@ function conferma() {
     c.nextElementSibling.hidden = true;
   }
   chiudi();
+  /* l'OK del responsabile è l'ultimo passo: crea il PDF e apre subito la condivisione (deve restare nello stesso tocco) */
+  if (scritto && quale === 'f2') $('#invia').click();
 }
 for (const id of ['f1', 'f2']) { const c = $('#' + id); c.width = 900; c.height = 300; }
 document.querySelectorAll('.firmabox').forEach(b => { b.onclick = () => apri(b); b.onkeydown = e => { if (e.key === 'Enter') apri(b); }; });
