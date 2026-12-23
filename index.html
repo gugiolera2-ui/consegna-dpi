@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#103c56">
+<title>Consegna DPI (prototipo)</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icona-192.png">
+<link rel="apple-touch-icon" href="icona-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Consegna DPI">
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;font:16px/1.4 system-ui,Segoe UI,Roboto,sans-serif;background:#eef2f5;color:#14212b;padding-bottom:88px}
+header{background:#103c56;color:#fff;padding:14px 16px}
+header h1{margin:0;font-size:19px}header p{margin:2px 0 0;font-size:13px;opacity:.8}
+section,details{background:#fff;margin:10px;border-radius:12px;padding:12px}
+h2{margin:0 0 8px;font-size:15px;color:#103c56}
+label{display:block;font-size:13px;color:#4a5b68;margin-top:8px}
+input,select{width:100%;font:inherit;padding:10px;border:1px solid #c5d0d9;border-radius:8px;background:#fff}
+summary{font-weight:600;cursor:pointer;padding:4px 0}
+summary b{float:right;background:#127d86;color:#fff;border-radius:10px;padding:0 9px;font-size:13px}
+.voce{border-top:1px solid #e6ecf0;padding:8px 0}
+.voce>label{display:flex;gap:10px;align-items:center;margin:0;font-size:15px;color:inherit}
+.voce input[type=checkbox],.ck input{width:22px;height:22px;flex:none}
+.voce small{margin-left:auto;color:#7b8a96;white-space:nowrap}
+.extra{display:none;gap:8px;margin:8px 0 0 32px}
+.voce.on .extra{display:flex;flex-wrap:wrap}
+.extra input{flex:1;min-width:90px}.extra input.q{flex:0 0 70px;min-width:70px}
+.ck{display:flex;gap:10px;align-items:flex-start;color:inherit;font-size:14px}
+canvas.firma{width:100%;height:150px;border:1px dashed #8da1b0;border-radius:8px;touch-action:none;background:#fff}
+button{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:#dde6ec;color:#103c56;cursor:pointer}
+button.p{background:#127d86;color:#fff;font-weight:600}
+footer{position:fixed;left:0;right:0;bottom:0;background:#fff;box-shadow:0 -2px 10px #0002;padding:12px;display:flex;gap:10px;align-items:center}
+footer span{flex:1;font-size:13px}
+.err{color:#b3261e;font-size:13px;margin-top:4px}
+.riga{display:flex;gap:8px}.riga input{flex:1}
+video{width:100%;border-radius:8px;margin-top:8px}
+</style>
+</head>
+<body>
+<header><h1>Consegna DPI e indumenti di lavoro</h1><p>44PG03_2 · prototipo: usare solo nomi di prova</p></header>
+
+<section>
+  <h2>Chi riceve</h2>
+  <label for="cf">Codice fiscale</label>
+  <div class="riga"><input id="cf" maxlength="16" autocapitalize="characters" autocomplete="off"><button type="button" id="scan">Scansiona</button></div>
+  <div class="err" id="cfErr"></div>
+  <video id="video" playsinline muted hidden></video>
+  <label for="nome">Cognome e nome</label><input id="nome" autocomplete="off">
+  <label for="azienda">Azienda</label><input id="azienda" placeholder="scrivila la prima volta: resta sul telefono">
+  <label for="cantiere">Cantiere</label><input id="cantiere">
+  <label for="mansione">Mansione</label><select id="mansione"></select>
+  <label for="altro" id="altroL" hidden>Quale mansione</label><input id="altro" hidden>
+</section>
+
+<div id="catalogo"></div>
+
+<section>
+  <h2>Dichiarazione</h2>
+  <div id="testo" style="font-size:14px"></div>
+  <label class="ck"><input type="checkbox" id="addestr"><span>Ho ricevuto informazione e addestramento sull'uso dei DPI consegnati <em>(proposta: non è nel modulo attuale)</em></span></label>
+</section>
+
+<section>
+  <h2>Firma del lavoratore</h2><canvas class="firma" id="f1"></canvas><button type="button" data-pulisci="f1">Cancella</button>
+  <label for="mag">Responsabile della consegna</label><input id="mag">
+  <canvas class="firma" id="f2" style="margin-top:8px"></canvas><button type="button" data-pulisci="f2">Cancella</button>
+</section>
+
+<footer><span id="stato">Nessun articolo scelto</span><button type="button" id="nuovo">Nuovo</button><button type="button" class="p" id="invia">Crea e invia</button></footer>
+
+<script>
+'use strict';
+const MANSIONI = ['Pulizie civili', 'Pulizie industriali/sgrossature', 'Raccolta rifiuti speciali/urbani', 'Magazzino / facchinaggio', 'Lavaggio strade', 'Movimentazione rifiuti', 'Altro'];
+/* Voci e categorie copiate dal modulo Rev 3.3. «M» = serve la matricola. Categorie da verificare sulle marcature CE. */
+const CATALOGO = [
+  ['Guanti · rischio chimico', [['RFN-15 (antiacido verde)','III'],['Lisetta / Lolita','I'],['Sensinitryl (monouso)','I'],['Integra 100 (manica lunga)','I']]],
+  ['Guanti · rischio meccanico', [['Eco-Lite (facchinaggio)','I'],['Bianco (giardinaggio)','I'],['Brok-800 (PAP)','I'],['Brok-650','I'],['Ice Flex','II']]],
+  ['Sottoguanti', [['Cotone linea Felix','I']]],
+  ['Vie respiratorie', [['Mascherina chirurgica','I'],['FFP1','I'],['FFP2','I'],['FFP3','II'],['Semimaschera · filtro ABEK Dräger polveri','III'],['Pieno facciale · filtro ABEK 3M vapori','III'],['Filtro ABEK per cantiere specifico','III']]],
+  ['Occhiali', [['Occhiali semplici','I'],['Copriocchiali (gomma)','I'],['Visiera','I']]],
+  ['Otoprotettori', [['Inserto auricolare semplice','III'],['Inserto auricolare con cordino','III']]],
+  ['Elmetto', [['Elmetto semplice','II'],['Elmetto con sottogola','II']]],
+  ['Anticaduta e spazi confinati', [['Imbracatura (moschettoni)','III','M'],['Assorbitore con cordino e moschettoni','III','M'],['Rilevatore gas (spazi confinati)','III','M']]],
+  ['Scarpe', [['Scarpe basse normali','I'],['Scarpe bianche per alimentari','I'],['Scarpe alte / impermeabili','I'],['Stivali bianchi','I']]],
+  ['T-shirt', [['T-shirt bianca','/'],['T-shirt blu','/'],['T-shirt azzurra','/'],['T-shirt alta visibilità arancione','I'],['T-shirt alta visibilità con bande riflettenti','II']]],
+  ['Felpa', [['Felpa blu','/'],['Felpa bianca','/'],['Felpa alta visibilità arancione','I']]],
+  ['Pantaloni', [['Pantaloni blu','/'],['Pantaloni bianchi','/'],['Pantaloni alta visibilità con bande riflettenti',''],['Pantaloni alta visibilità impermeabili','II']]],
+  ['Giubbotto', [['Giubbotto blu','/'],['Gilet blu smanicato','/'],['Bomber alta visibilità con bande','II'],['Impermeabile alta visibilità con bande','II'],['Gilet catarifrangente alta visibilità','II']]],
+  ['Tuta', [['Tuta antiacqua Prokem (monouso)','I'],['Tuta antipolvere in PLP (monouso)','I'],['Completo impermeabile Victoria','II']]],
+  ['Cappello', [['Cappello alta visibilità estivo','I'],['Cappello alta visibilità invernale','I']]]
+];
+const DICHIARA = ['Dichiaro di aver ricevuto i DPI e l\'abbigliamento da lavoro elencati.',
+  'Mi impegno a: utilizzare il materiale obbligatoriamente in base alle indicazioni ricevute; avere cura del materiale assegnato; non apporre modifiche o manomissioni ai DPI, segnalare immediatamente qualsiasi inconveniente per manutenzione o sostituzione; alla cessazione del rapporto di lavoro restituire tutti i DPI, indipendentemente dallo stato di usura o conservazione.',
+  'Sono a conoscenza che le disposizioni sull\'uso dei DPI sono sancite dal D.Lgs. 81/2008 e delle sanzioni previste per la violazione di queste norme.'];
+
+const $ = s => document.querySelector(s);
+const opzioni = L => '<option value="">— scegli —</option>' + L.map(x => `<option>${x}</option>`).join('');
+/* nel codice pubblico non ci sono nomi di aziende: quello scritto resta solo sul telefono */
+$('#azienda').value = localStorage.getItem('dpi-azienda') || '';
+$('#azienda').onchange = e => localStorage.setItem('dpi-azienda', e.target.value.trim());
+$('#mansione').innerHTML = opzioni(MANSIONI);
+$('#testo').innerHTML = DICHIARA.map(p => `<p>${p}</p>`).join('');
+$('#catalogo').innerHTML = CATALOGO.map(([gruppo, voci]) => `<details><summary>${gruppo} <b hidden></b></summary>${voci.map(([n, cat, m]) =>
+  `<div class="voce" data-n="${n}" data-cat="${cat}" data-m="${m || ''}"><label><input type="checkbox"><span>${n}</span><small>${cat && cat !== '/' ? 'cat. ' + cat : ''}</small></label>
+   <div class="extra"><input class="t" placeholder="modello / taglia"><input class="q" type="number" min="1" value="1" aria-label="quantità">${m ? '<input class="m" placeholder="matricola (obbligatoria)">' : ''}</div></div>`).join('')}</details>`).join('');
+
+const scelte = () => [...document.querySelectorAll('.voce.on')].map(v => ({ n: v.dataset.n, cat: v.dataset.cat, serveM: !!v.dataset.m,
+  t: v.querySelector('.t').value.trim(), q: Math.max(1, parseInt(v.querySelector('.q').value, 10) || 1), m: (v.querySelector('.m') || {}).value?.trim() || '' }));
+$('#catalogo').addEventListener('change', e => {
+  if (e.target.type !== 'checkbox') return;
+  e.target.closest('.voce').classList.toggle('on', e.target.checked);
+  const d = e.target.closest('details'), n = d.querySelectorAll('.voce.on').length, b = d.querySelector('summary b');
+  b.textContent = n; b.hidden = !n;
+  const tot = document.querySelectorAll('.voce.on').length;
+  $('#stato').textContent = tot ? tot + (tot === 1 ? ' articolo scelto' : ' articoli scelti') : 'Nessun articolo scelto';
+});
+$('#mansione').onchange = e => { const a = e.target.value === 'Altro'; $('#altro').hidden = $('#altroL').hidden = !a; };
+
+/* codice fiscale: forma e carattere di controllo (vale anche per i codici omocodici) */
+function cfValido(cf) {
+  if (!/^[A-Z]{6}[0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z]$/.test(cf)) return false;
+  const dispari = [1,0,5,7,9,13,15,17,19,21,2,4,18,20,11,3,6,8,12,14,16,10,22,25,24,23];
+  let s = 0;
+  for (let i = 0; i < 15; i++) { const c = cf[i], v = c >= '0' && c <= '9' ? +c : c.charCodeAt(0) - 65; s += i % 2 ? v : dispari[v]; }
+  return String.fromCharCode(65 + s % 26) === cf[15];
+}
+const leggiCf = () => $('#cf').value.toUpperCase().replace(/\s/g, '');
+$('#cf').oninput = () => { const v = leggiCf(); $('#cfErr').textContent = v.length === 16 && !cfValido(v) ? 'Il codice non è corretto: ricontrolla.' : ''; };
+
+/* codice a barre della tessera sanitaria: disponibile solo su alcuni browser e con pagina in https */
+let flusso = null;
+const fermaVideo = () => { if (flusso) flusso.getTracks().forEach(t => t.stop()); flusso = null; $('#video').hidden = true; };
+$('#scan').onclick = async () => {
+  if (flusso) return fermaVideo();
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices) { $('#cfErr').textContent = 'Scansione non disponibile su questo browser: scrivi il codice.'; return; }
+  try {
+    const lettore = new BarcodeDetector({ formats: ['code_39', 'code_128'] });
+    flusso = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    const v = $('#video'); v.srcObject = flusso; v.hidden = false; await v.play();
+    while (flusso) {
+      const trovato = (await lettore.detect(v)).map(c => c.rawValue.toUpperCase()).find(cfValido);
+      if (trovato) { $('#cf').value = trovato; $('#cfErr').textContent = ''; fermaVideo(); break; }
+      await new Promise(r => setTimeout(r, 200));
+    }
+  } catch (e) { fermaVideo(); $('#cfErr').textContent = 'Fotocamera non utilizzabile: scrivi il codice.'; }
+};
+
+/* firme */
+const firme = {};
+for (const id of ['f1', 'f2']) {
+  const c = $('#' + id), x = c.getContext('2d'); let giu = false;
+  c.width = 900; c.height = 300;
+  const punto = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+  c.onpointerdown = e => { giu = true; c.setPointerCapture(e.pointerId); x.lineWidth = 4; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = '#0b1f33'; x.beginPath(); x.moveTo(...punto(e)); };
+  c.onpointermove = e => { if (!giu) return; x.lineTo(...punto(e)); x.stroke(); firme[id] = (firme[id] || 0) + 1; };
+  c.onpointerup = c.onpointercancel = () => { giu = false; };
+}
+const pulisci = id => { $('#' + id).getContext('2d').clearRect(0, 0, 900, 300); delete firme[id]; };
+document.querySelectorAll('[data-pulisci]').forEach(b => b.onclick = () => pulisci(b.dataset.pulisci));
+
+/* PDF senza librerie: ogni pagina è disegnata su un canvas e inserita come immagine */
+function pagine(d) {
+  const W = 1240, H = 1754, M = 80, L = [];
+  let c, x, y;
+  const nuova = () => { c = document.createElement('canvas'); c.width = W; c.height = H; x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.fillStyle = '#000'; x.textBaseline = 'top'; L.push(c); y = M; };
+  const spazio = h => { if (y + h > H - M) nuova(); };
+  const testo = (t, px = 24, grassetto = false) => {
+    x.font = `${grassetto ? '700' : '400'} ${px}px Arial`;
+    let riga = '';
+    const stampa = () => { spazio(px * 1.4); x.font = `${grassetto ? '700' : '400'} ${px}px Arial`; x.fillStyle = '#000'; x.fillText(riga, M, y); y += px * 1.4; };
+    for (const p of String(t).split(' ')) {
+      if (riga && x.measureText(riga + ' ' + p).width > W - 2 * M) { stampa(); riga = p; }
+      else riga = riga ? riga + ' ' + p : p;
+    }
+    stampa();
+  };
+  nuova();
+  testo('MODULO DI CONSEGNA DPI E INDUMENTI DI LAVORO', 34, true);
+  testo('44PG03_2 · prototipo digitale', 20); y += 16;
+  testo('Lavoratore: ' + d.nome, 26, true);
+  testo('Codice fiscale: ' + d.cf);
+  testo(`Azienda: ${d.azienda} · Cantiere: ${d.cantiere} · Mansione: ${d.mansione}`);
+  testo('Data e ora di consegna (orologio del telefono): ' + d.quando); y += 16;
+  testo('Materiale consegnato', 26, true);
+  d.voci.forEach(v => testo(`• ${v.q} × ${v.n}${v.t ? ' · ' + v.t : ''}${v.cat && v.cat !== '/' ? ' · cat. ' + v.cat : ''}${v.m ? ' · matricola ' + v.m : ''}`, 23));
+  y += 16;
+  DICHIARA.forEach(p => testo(p, 21));
+  if (d.addestr) testo('Ho ricevuto informazione e addestramento sull\'uso dei DPI consegnati.', 21, true);
+  spazio(300); y += 24;
+  x.font = '700 22px Arial'; x.fillText('Firma del lavoratore', M, y); x.fillText('Responsabile consegna: ' + d.mag, W / 2 + 20, y, W / 2 - M - 20);
+  x.drawImage($('#f1'), M, y + 34, 500, 167); x.drawImage($('#f2'), W / 2 + 20, y + 34, 500, 167);
+  return L;
+}
+function pdfDaPagine(L) {
+  const enc = new TextEncoder(), parti = [], pos = []; let n = 0;
+  const metti = d => { const b = typeof d === 'string' ? enc.encode(d) : d; parti.push(b); n += b.length; };
+  const oggetto = (id, corpo, flusso) => { pos[id] = n; metti(`${id} 0 obj\n${corpo}\n`); if (flusso) { metti('stream\n'); metti(flusso); metti('\nendstream\n'); } metti('endobj\n'); };
+  metti('%PDF-1.4\n');
+  oggetto(1, '<</Type/Catalog/Pages 2 0 R>>');
+  oggetto(2, `<</Type/Pages/Count ${L.length}/Kids[${L.map((_, i) => (3 + i * 3) + ' 0 R').join(' ')}]>>`);
+  L.forEach((c, i) => {
+    const p = 3 + i * 3, img = Uint8Array.from(atob(c.toDataURL('image/jpeg', .85).split(',')[1]), ch => ch.charCodeAt(0)), dis = enc.encode('q 595 0 0 842 0 0 cm /I Do Q');
+    oggetto(p, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</XObject<</I ${p + 2} 0 R>>>>/Contents ${p + 1} 0 R>>`);
+    oggetto(p + 1, `<</Length ${dis.length}>>`, dis);
+    oggetto(p + 2, `<</Type/XObject/Subtype/Image/Width ${c.width}/Height ${c.height}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${img.length}>>`, img);
+  });
+  const tot = 3 + L.length * 3, inizio = n;
+  metti(`xref\n0 ${tot}\n0000000000 65535 f \n`);
+  for (let i = 1; i < tot; i++) metti(String(pos[i]).padStart(10, '0') + ' 00000 n \n');
+  metti(`trailer\n<</Size ${tot}/Root 1 0 R>>\nstartxref\n${inizio}\n%%EOF`);
+  return new Blob(parti, { type: 'application/pdf' });
+}
+
+function raccogli() {
+  const d = { cf: leggiCf(), nome: $('#nome').value.trim(), azienda: $('#azienda').value.trim(), cantiere: $('#cantiere').value.trim(),
+    mansione: $('#mansione').value === 'Altro' ? $('#altro').value.trim() : $('#mansione').value, mag: $('#mag').value.trim(), addestr: $('#addestr').checked, voci: scelte() };
+  const manca = [];
+  if (!cfValido(d.cf)) manca.push('il codice fiscale');
+  if (!d.nome) manca.push('cognome e nome');
+  if (!d.azienda) manca.push('l\'azienda');
+  if (!d.cantiere) manca.push('il cantiere');
+  if (!d.mansione) manca.push('la mansione');
+  if (!d.voci.length) manca.push('almeno un articolo');
+  d.voci.filter(v => v.serveM && !v.m).forEach(v => manca.push('la matricola di ' + v.n));
+  if (!(firme.f1 > 5)) manca.push('la firma del lavoratore');
+  if (!d.mag) manca.push('il responsabile della consegna');
+  if (!(firme.f2 > 5)) manca.push('la firma del responsabile');
+  return { d, manca };
+}
+$('#invia').onclick = async () => {
+  const { d, manca } = raccogli();
+  if (manca.length) { alert('Manca:\n• ' + manca.join('\n• ')); return; }
+  const ora = new Date(), z = n => String(n).padStart(2, '0');
+  d.quando = ora.toLocaleString('it-IT');
+  const nome = `DPI_${d.cf}_${ora.getFullYear()}${z(ora.getMonth() + 1)}${z(ora.getDate())}-${z(ora.getHours())}${z(ora.getMinutes())}.pdf`;
+  const file = new File([pdfDaPagine(pagine(d))], nome, { type: 'application/pdf' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: nome, text: 'Consegna DPI' }); $('#stato').textContent = 'Passato alla condivisione: controlla che sia partito'; return; }
+    catch (e) { if (e.name === 'AbortError') { $('#stato').textContent = 'Invio annullato: il modulo è ancora qui'; return; } }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = nome; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  $('#stato').textContent = 'PDF salvato: ' + nome;
+};
+$('#nuovo').onclick = () => {
+  if (!confirm('Svuotare il modulo per un nuovo lavoratore?')) return;
+  const tieni = ['azienda', 'cantiere', 'mag'].map(id => [id, $('#' + id).value]);
+  document.querySelectorAll('input,select').forEach(i => { if (i.type === 'checkbox') i.checked = false; else i.value = i.classList.contains('q') ? 1 : ''; });
+  tieni.forEach(([id, v]) => $('#' + id).value = v);
+  document.querySelectorAll('.voce.on').forEach(v => v.classList.remove('on'));
+  document.querySelectorAll('summary b').forEach(b => b.hidden = true);
+  document.querySelectorAll('details').forEach(d => d.open = false);
+  pulisci('f1'); pulisci('f2'); fermaVideo(); $('#altro').hidden = $('#altroL').hidden = true; $('#cfErr').textContent = '';
+  $('#stato').textContent = 'Nessun articolo scelto'; scrollTo(0, 0);
+};
+/* installazione e uso senza rete: serve https (GitHub Pages) */
+if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
