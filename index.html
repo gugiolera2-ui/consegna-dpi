@@ -30,7 +30,15 @@ summary b{float:right;background:#127d86;color:#fff;border-radius:10px;padding:0
 .voce.on .extra{display:flex;flex-wrap:wrap}
 .extra input{flex:1;min-width:90px}.extra input.q{flex:0 0 70px;min-width:70px}
 .ck{display:flex;gap:10px;align-items:flex-start;color:inherit;font-size:14px}
-canvas.firma{width:100%;height:150px;border:1px dashed #8da1b0;border-radius:8px;touch-action:none;background:#fff}
+.firmabox{position:relative;cursor:pointer;margin-top:8px}
+canvas.firma{display:block;width:100%;aspect-ratio:3/1;border:1px dashed #8da1b0;border-radius:8px;background:#fff}
+.firmabox span{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;color:#127d86;font-weight:600;font-size:18px}
+.firmabox span em{font-size:13px;font-weight:400;color:#7b8a96}
+#foglio{position:fixed;inset:0;z-index:10;background:#fff;overflow:hidden}
+#piano{position:absolute;top:50%;left:50%;display:flex;flex-direction:column;padding:10px;gap:8px}
+#piano h2{margin:0;text-align:center}
+#grande{flex:1;min-height:0;width:100%;border:2px dashed #8da1b0;border-radius:10px;touch-action:none}
+#piano .riga button{flex:1}
 button{font:inherit;border:0;border-radius:10px;padding:10px 14px;background:#dde6ec;color:#103c56;cursor:pointer}
 button.p{background:#127d86;color:#fff;font-weight:600}
 footer{position:fixed;left:0;right:0;bottom:0;background:#fff;box-shadow:0 -2px 10px #0002;padding:12px;display:flex;gap:10px;align-items:center}
@@ -65,10 +73,12 @@ video{width:100%;border-radius:8px;margin-top:8px}
 </section>
 
 <section>
-  <h2>Firma del lavoratore</h2><canvas class="firma" id="f1"></canvas><button type="button" data-pulisci="f1">Cancella</button>
+  <h2>Firma del lavoratore</h2><div class="firmabox" data-firma="f1" data-titolo="Firma del lavoratore · Worker's signature" role="button" tabindex="0"><canvas class="firma" id="f1"></canvas><span>Tocca qui per firmare<em>Tap here to sign</em></span></div><button type="button" data-pulisci="f1">Cancella</button>
   <label for="mag">Responsabile della consegna</label><input id="mag">
-  <canvas class="firma" id="f2" style="margin-top:8px"></canvas><button type="button" data-pulisci="f2">Cancella</button>
+  <div class="firmabox" data-firma="f2" data-titolo="Firma del responsabile · Supervisor's signature" role="button" tabindex="0"><canvas class="firma" id="f2"></canvas><span>Tocca qui per firmare<em>Tap here to sign</em></span></div><button type="button" data-pulisci="f2">Cancella</button>
 </section>
+
+<div id="foglio" hidden><div id="piano"><h2 id="titoloFirma"></h2><canvas id="grande"></canvas><div class="riga"><button type="button" id="fAnnulla">Annulla · Cancel</button><button type="button" id="fRifai">Cancella · Clear</button><button type="button" class="p" id="fOk">Conferma · OK</button></div></div></div>
 
 <footer><span id="stato">Nessun articolo scelto</span><button type="button" id="nuovo">Nuovo</button><button type="button" class="p" id="invia">Crea e invia</button></footer>
 
@@ -149,17 +159,57 @@ $('#scan').onclick = async () => {
   } catch (e) { fermaVideo(); $('#cfErr').textContent = 'Fotocamera non utilizzabile: scrivi il codice.'; }
 };
 
-/* firme */
+/* firme: un tocco apre un foglio a tutto schermo, sempre in orizzontale (se il telefono è dritto viene ruotato di 90°) */
 const firme = {};
-for (const id of ['f1', 'f2']) {
-  const c = $('#' + id), x = c.getContext('2d'); let giu = false;
-  c.width = 900; c.height = 300;
-  const punto = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
-  c.onpointerdown = e => { giu = true; c.setPointerCapture(e.pointerId); x.lineWidth = 4; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = '#0b1f33'; x.beginPath(); x.moveTo(...punto(e)); };
-  c.onpointermove = e => { if (!giu) return; x.lineTo(...punto(e)); x.stroke(); firme[id] = (firme[id] || 0) + 1; };
-  c.onpointerup = c.onpointercancel = () => { giu = false; };
+const grande = $('#grande'), gx = grande.getContext('2d');
+let aperta = null, giu = false, tratti = 0, area = null, ruotato = false;
+function disponi() {
+  ruotato = innerHeight > innerWidth;
+  const p = $('#piano').style;
+  p.width = Math.max(innerWidth, innerHeight) + 'px';
+  p.height = Math.min(innerWidth, innerHeight) + 'px';
+  p.transform = `translate(-50%,-50%) rotate(${ruotato ? 90 : 0}deg)`;
 }
-const pulisci = id => { $('#' + id).getContext('2d').clearRect(0, 0, 900, 300); delete firme[id]; };
+function svuota() { gx.clearRect(0, 0, grande.width, grande.height); tratti = 0; area = null; }
+function apri(box) {
+  aperta = box.dataset.firma;
+  $('#titoloFirma').textContent = box.dataset.titolo;
+  $('#foglio').hidden = false; document.body.style.overflow = 'hidden';
+  disponi();
+  grande.width = grande.clientWidth * 2; grande.height = grande.clientHeight * 2; svuota();
+}
+function chiudi() { $('#foglio').hidden = true; document.body.style.overflow = ''; aperta = null; giu = false; }
+function punto(e) {
+  const r = grande.getBoundingClientRect();
+  const [u, v] = ruotato ? [(e.clientY - r.top) / r.height, (r.right - e.clientX) / r.width] : [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+  const p = [u * grande.width, v * grande.height];
+  area = area ? [Math.min(area[0], p[0]), Math.min(area[1], p[1]), Math.max(area[2], p[0]), Math.max(area[3], p[1])] : [...p, ...p];
+  return p;
+}
+grande.onpointerdown = e => { giu = true; grande.setPointerCapture(e.pointerId); gx.lineWidth = 8; gx.lineCap = gx.lineJoin = 'round'; gx.strokeStyle = '#0b1f33'; gx.beginPath(); gx.moveTo(...punto(e)); };
+grande.onpointermove = e => { if (!giu) return; gx.lineTo(...punto(e)); gx.stroke(); tratti++; };
+grande.onpointerup = grande.onpointercancel = () => { giu = false; };
+addEventListener('resize', () => { if (aperta) disponi(); });
+/* nel riquadro piccolo (e quindi nel PDF) va solo la parte scritta, ingrandita senza deformarla */
+function conferma() {
+  if (tratti > 5) {
+    const c = $('#' + aperta), x = c.getContext('2d'), M = 10;
+    const sx = Math.max(0, area[0] - M), sy = Math.max(0, area[1] - M);
+    const w = Math.min(grande.width, area[2] + M) - sx, h = Math.min(grande.height, area[3] + M) - sy;
+    const k = Math.min(c.width / w, c.height / h);
+    x.clearRect(0, 0, c.width, c.height);
+    x.drawImage(grande, sx, sy, w, h, (c.width - w * k) / 2, (c.height - h * k) / 2, w * k, h * k);
+    firme[aperta] = true;
+    c.nextElementSibling.hidden = true;
+  }
+  chiudi();
+}
+for (const id of ['f1', 'f2']) { const c = $('#' + id); c.width = 900; c.height = 300; }
+document.querySelectorAll('.firmabox').forEach(b => { b.onclick = () => apri(b); b.onkeydown = e => { if (e.key === 'Enter') apri(b); }; });
+$('#fAnnulla').onclick = chiudi;
+$('#fRifai').onclick = svuota;
+$('#fOk').onclick = conferma;
+const pulisci = id => { const c = $('#' + id); c.getContext('2d').clearRect(0, 0, 900, 300); c.nextElementSibling.hidden = false; delete firme[id]; };
 document.querySelectorAll('[data-pulisci]').forEach(b => b.onclick = () => pulisci(b.dataset.pulisci));
 
 /* PDF senza librerie: ogni pagina è disegnata su un canvas e inserita come immagine */
@@ -226,9 +276,9 @@ function raccogli() {
   if (!d.mansione) manca.push('la mansione');
   if (!d.voci.length) manca.push('almeno un articolo');
   d.voci.filter(v => v.serveM && !v.m).forEach(v => manca.push('la matricola di ' + v.n));
-  if (!(firme.f1 > 5)) manca.push('la firma del lavoratore');
+  if (!firme.f1) manca.push('la firma del lavoratore');
   if (!d.mag) manca.push('il responsabile della consegna');
-  if (!(firme.f2 > 5)) manca.push('la firma del responsabile');
+  if (!firme.f2) manca.push('la firma del responsabile');
   return { d, manca };
 }
 $('#invia').onclick = async () => {
