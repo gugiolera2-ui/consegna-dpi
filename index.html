@@ -58,6 +58,9 @@ video{width:100%;border-radius:8px;margin-top:8px}
   <div class="err" id="cfErr"></div>
   <video id="video" playsinline muted hidden></video>
   <label for="nome">Cognome e nome</label><input id="nome" autocomplete="off">
+  <div class="err" id="nomeErr"></div>
+  <div class="riga"><div style="flex:1"><label for="sesso">Sesso</label><select id="sesso"><option value="">—</option><option>F</option><option>M</option></select></div><div style="flex:2"><label for="nato">Data di nascita</label><input id="nato" type="date"></div></div>
+  <label for="luogo">Luogo di nascita</label><input id="luogo" autocomplete="off">
   <label for="azienda">Azienda</label><input id="azienda" placeholder="scrivila la prima volta: resta sul telefono">
   <label for="cantiere">Cantiere</label><input id="cantiere">
   <label for="mansione">Mansione</label><select id="mansione"></select>
@@ -82,6 +85,7 @@ video{width:100%;border-radius:8px;margin-top:8px}
 
 <footer><span id="stato">Nessun articolo scelto</span><button type="button" id="nuovo">Nuovo</button><button type="button" class="p" id="invia">Crea e invia</button></footer>
 
+<script src="comuni.js"></script>
 <script>
 'use strict';
 const MANSIONI = ['Pulizie civili', 'Pulizie industriali/sgrossature', 'Raccolta rifiuti speciali/urbani', 'Magazzino / facchinaggio', 'Lavaggio strade', 'Movimentazione rifiuti', 'Altro'];
@@ -130,16 +134,39 @@ $('#catalogo').addEventListener('change', e => {
 });
 $('#mansione').onchange = e => { const a = e.target.value === 'Altro'; $('#altro').hidden = $('#altroL').hidden = !a; };
 
-/* codice fiscale: forma e carattere di controllo (vale anche per i codici omocodici) */
-function cfValido(cf) {
-  if (!/^[A-Z]{6}[0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z]$/.test(cf)) return false;
-  const dispari = [1,0,5,7,9,13,15,17,19,21,2,4,18,20,11,3,6,8,12,14,16,10,22,25,24,23];
-  let s = 0;
-  for (let i = 0; i < 15; i++) { const c = cf[i], v = c >= '0' && c <= '9' ? +c : c.charCodeAt(0) - 65; s += i % 2 ? v : dispari[v]; }
-  return String.fromCharCode(65 + s % 26) === cf[15];
-}
+/* codice fiscale: controllo e tabelle sono in comuni.js */
+const cfValido = cf => !!cfNormale(cf);
 const leggiCf = () => $('#cf').value.toUpperCase().replace(/\s/g, '');
-$('#cf').oninput = () => { const v = leggiCf(); $('#cfErr').textContent = v.length === 16 && !cfValido(v) ? 'Il codice non è corretto: ricontrolla.' : ''; };
+/* dal codice si ricavano sesso, data e luogo di nascita; di cognome e nome solo alcune lettere, da completare a mano */
+const LUOGHI = new Map();
+for (const r of BELF_C.split('\n')) { const [c, n, pr] = r.split('|'); LUOGHI.set(c, pr ? `${n} (${pr})` : n); }
+for (const r of BELF_S.split('\n')) { const [c, n] = r.split('|'); LUOGHI.set(c, n); }
+let lettere = '';
+function daCf(cf) {
+  const n = cfNormale(cf);
+  if (!n) return;
+  const gg = +n.slice(9, 11), mese = 'ABCDEHLMPRST'.indexOf(n[8]) + 1, z = x => String(x).padStart(2, '0');
+  let anno = 2000 + +n.slice(6, 8); if (anno > new Date().getFullYear() - 14) anno -= 100;   /* nessun lavoratore ha meno di 14 anni */
+  $('#sesso').value = gg > 40 ? 'F' : 'M';
+  $('#nato').value = mese ? `${anno}-${z(mese)}-${z(gg % 40)}` : '';
+  $('#luogo').value = LUOGHI.get(n.slice(11, 15)) || '';
+  const nome = $('#nome');
+  if (!nome.value.trim() || nome.value === lettere) { lettere = [cf.slice(0, 3), cf.slice(3, 6)].map(s => s.replace(/X+$/, '')).join(' '); nome.value = lettere; }
+  controllaNome();
+}
+/* il nome scritto a mano deve dare le stesse sei lettere del codice (provando ogni punto di stacco tra cognome e nome) */
+function controllaNome() {
+  const cf = leggiCf(), v = $('#nome').value.trim(), p = v.split(/\s+/);
+  let testo = '';
+  if (cfValido(cf) && v) {
+    if (v === lettere) testo = 'Sono solo le lettere ricavate dal codice: completa cognome e nome.';
+    else if (!p.some((_, i) => i && cfParteNome(p.slice(0, i).join(''), false) + cfParteNome(p.slice(i).join(''), true) === cf.slice(0, 6)))
+      testo = 'Non corrisponde al codice fiscale: controlla (prima il cognome, poi il nome).';
+  }
+  $('#nomeErr').textContent = testo;
+}
+$('#nome').oninput = controllaNome;
+$('#cf').oninput = () => { const v = leggiCf(); $('#cfErr').textContent = v.length === 16 && !cfValido(v) ? 'Il codice non è corretto: ricontrolla.' : ''; if (v.length === 16) daCf(v); };
 
 /* codice a barre della tessera sanitaria: disponibile solo su alcuni browser e con pagina in https */
 let flusso = null;
@@ -153,7 +180,7 @@ $('#scan').onclick = async () => {
     const v = $('#video'); v.srcObject = flusso; v.hidden = false; await v.play();
     while (flusso) {
       const trovato = (await lettore.detect(v)).map(c => c.rawValue.toUpperCase()).find(cfValido);
-      if (trovato) { $('#cf').value = trovato; $('#cfErr').textContent = ''; fermaVideo(); break; }
+      if (trovato) { $('#cf').value = trovato; $('#cfErr').textContent = ''; fermaVideo(); daCf(trovato); break; }
       await new Promise(r => setTimeout(r, 200));
     }
   } catch (e) { fermaVideo(); $('#cfErr').textContent = 'Fotocamera non utilizzabile: scrivi il codice.'; }
@@ -236,6 +263,7 @@ function pagine(d) {
   testo('44PG03_2 · prototipo digitale', 20); y += 16;
   testo('Lavoratore: ' + d.nome, 26, true);
   testo('Codice fiscale: ' + d.cf);
+  testo(`Sesso: ${d.sesso || '—'} · Data di nascita: ${d.nato ? d.nato.split('-').reverse().join('/') : '—'} · Luogo di nascita: ${d.luogo || '—'}`);
   testo(`Azienda: ${d.azienda} · Cantiere: ${d.cantiere} · Mansione: ${d.mansione}`);
   testo('Data e ora di consegna (orologio del telefono): ' + d.quando); y += 16;
   testo('Materiale consegnato', 26, true);
@@ -270,10 +298,10 @@ function pdfDaPagine(L) {
 
 function raccogli() {
   const d = { cf: leggiCf(), nome: $('#nome').value.trim(), azienda: $('#azienda').value.trim(), cantiere: $('#cantiere').value.trim(),
-    mansione: $('#mansione').value === 'Altro' ? $('#altro').value.trim() : $('#mansione').value, mag: $('#mag').value.trim(), addestr: $('#addestr').checked, voci: scelte() };
+    mansione: $('#mansione').value === 'Altro' ? $('#altro').value.trim() : $('#mansione').value, mag: $('#mag').value.trim(), sesso: $('#sesso').value, nato: $('#nato').value, luogo: $('#luogo').value.trim(), addestr: $('#addestr').checked, voci: scelte() };
   const manca = [];
   if (!cfValido(d.cf)) manca.push('il codice fiscale');
-  if (!d.nome) manca.push('cognome e nome');
+  if (!d.nome || d.nome === lettere) manca.push('cognome e nome per intero');
   if (!d.azienda) manca.push('l\'azienda');
   if (!d.cantiere) manca.push('il cantiere');
   if (!d.mansione) manca.push('la mansione');
@@ -306,7 +334,7 @@ $('#nuovo').onclick = () => {
   document.querySelectorAll('.voce.on').forEach(v => v.classList.remove('on'));
   document.querySelectorAll('summary b').forEach(b => b.hidden = true);
   document.querySelectorAll('details').forEach(d => d.open = false);
-  pulisci('f1'); pulisci('f2'); fermaVideo(); $('#altro').hidden = $('#altroL').hidden = true; $('#cfErr').textContent = '';
+  pulisci('f1'); pulisci('f2'); fermaVideo(); $('#altro').hidden = $('#altroL').hidden = true; $('#cfErr').textContent = ''; $('#nomeErr').textContent = ''; lettere = '';
   $('#stato').textContent = 'Nessun articolo scelto'; scrollTo(0, 0);
 };
 /* installazione e uso senza rete: serve https (GitHub Pages) */
